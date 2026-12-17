@@ -1,0 +1,3 @@
+# Site CA certificates are added at build time, never committed (see packer-builder/certs/README.md).
+packer-builder/certs/**
+!packer-builder/certs/README.md
