@@ -55,6 +55,12 @@ reports() {
     grep -qE "(^|[^0-9.])${want//./\\.}([^0-9.]|\$)" <<<"$got"
 }
 
+# offline <command> [argument...]: runs it in an empty network namespace, so a
+# check proves that a tool needs no network even when the container has one
+offline() {
+    unshare --user --map-current-user --net -- "$@"
+}
+
 runs_as_uid_1000() {
     id
     [ "$(id -u)" = 1000 ]
@@ -85,6 +91,29 @@ DOCKERFILE
     buildah rmi "$image"
 }
 
+# Both manifests are the same kind, so a missing schema can't pass for a rejection.
+flux_schema_validates_offline() {
+    cat >"$work/valid.yaml" <<'MANIFEST'
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: apps
+  namespace: flux-system
+spec:
+  interval: 10m
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+MANIFEST
+    sed 's/prune: true/prune: sometimes/' "$work/valid.yaml" >"$work/invalid.yaml"
+    offline flux-schema validate "$work/valid.yaml"
+    if offline flux-schema validate "$work/invalid.yaml"; then
+        echo 'the invalid manifest was accepted'
+        return 1
+    fi
+}
+
 driver=${STORAGE_DRIVER:-overlay}
 
 check 'runs as uid 1000' runs_as_uid_1000
@@ -93,6 +122,13 @@ check 'python3 starts' python3 --version
 check 'buildah is the pinned version' reports BUILDAH_VERSION buildah --version
 check 'shellcheck is the pinned version' reports SHELLCHECK_VERSION shellcheck --version
 check 'hadolint is the pinned version' reports HADOLINT_VERSION hadolint --version
+check 'curl is the pinned version' reports CURL_VERSION curl --version
+check 'PyYAML is the pinned version' reports PYYAML_VERSION python3 -c 'import yaml; print(yaml.__version__)'
+check 'kubectl is the pinned version' reports KUBECTL_VERSION kubectl version --client
+check 'flux is the pinned version' reports FLUX_VERSION flux version --client
+check 'flux-operator is the pinned version' reports FLUX_OPERATOR_VERSION flux-operator version --client
+check 'flux-schema starts' flux-schema version
+check 'flux-schema validates offline with the baked-in catalog' flux_schema_validates_offline
 check "buildah uses $driver storage" uses_storage_driver "$driver"
 check 'buildah builds an image rootless, with a RUN step' builds_rootless
 

@@ -14,10 +14,12 @@ Every tool is baked in, works as uid 1000 and needs no network, so a job runs on
 | Tool | Source |
 |---|---|
 | `buildah`, `git`, `python3` and the usual shell tools | the base image, `quay.io/buildah/stable` |
+| `curl` and PyYAML | Fedora packages |
+| `kubectl`, `flux`, `flux-operator`, and `flux-schema` with its schema catalog | the official `flux-operator-cli` image |
 | `shellcheck` | the official `koalaman/shellcheck-alpine` image |
 | `hadolint` | its GitHub release, checked against a pinned SHA-256 |
 
-The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), each beside the digest or checksum it must match. The image has no entrypoint, so GitLab can run a job's script in it.
+The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), each beside the digest or checksum it must match. `flux-schema` finds the baked-in catalog by itself: `FLUX_SCHEMA_CONFIG` names a config that points at it. The image has no entrypoint, so GitLab can run a job's script in it.
 
 ## Rootless builds
 
