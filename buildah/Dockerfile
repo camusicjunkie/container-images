@@ -1,7 +1,8 @@
 # The one CI image for every job in Gitops, k8scontainer and this repository
 # ($BUILDAH_IMAGE). See README.md.
 
-# Every version is stated once, here, with the digest or checksum it must match.
+# Every version is stated once, here. Images and downloads also have the digest or
+# checksum they must match; dnf and tofu check the signatures of what they fetch.
 ARG BUILDAH_VERSION=1.46.1
 ARG BUILDAH_DIGEST=sha256:50124839f55e07941d6561c5461889ab6d6509abb941fdee3224d53d56c0c92d
 # Fedora packages, from the base's Fedora release.
@@ -30,7 +31,9 @@ FROM ghcr.io/controlplaneio-fluxcd/flux-operator-cli:v${FLUX_OPERATOR_VERSION}@$
 
 FROM ghcr.io/opentofu/opentofu:${TOFU_VERSION}-minimal@${TOFU_DIGEST} AS tofu
 
-FROM quay.io/buildah/stable:v${BUILDAH_VERSION}@${BUILDAH_DIGEST} AS tofu-providers
+FROM quay.io/buildah/stable:v${BUILDAH_VERSION}@${BUILDAH_DIGEST} AS base
+
+FROM base AS tofu-providers
 ARG TOFU_KUBERNETES_VERSION
 ARG TOFU_HELM_VERSION
 COPY --from=tofu /usr/local/bin/tofu /usr/local/bin/tofu
@@ -45,7 +48,7 @@ RUN printf '%s\n' \
     tofu providers mirror -platform=linux_amd64 providers && \
     chmod -R a+rX providers
 
-FROM quay.io/buildah/stable:v${BUILDAH_VERSION}@${BUILDAH_DIGEST}
+FROM base
 
 ARG CURL_VERSION
 ARG PYYAML_VERSION

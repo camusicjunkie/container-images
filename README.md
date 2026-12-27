@@ -11,7 +11,7 @@ The rest of this file is about the CI image.
 
 ## What the CI image contains
 
-Every tool is baked in, works as uid 1000 and needs no network, so a job runs on either runner and installs nothing.
+Every tool is baked in, works as uid 1000 and needs no network, so a job installs nothing and runs on the build runner or on the offline Kubernetes runner.
 
 | Tool | Source |
 |---|---|
@@ -23,7 +23,7 @@ Every tool is baked in, works as uid 1000 and needs no network, so a job runs on
 | `shellcheck` | the official `koalaman/shellcheck-alpine` image |
 | `hadolint` | its GitHub release, checked against a pinned SHA-256 |
 
-The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), each beside the digest or checksum it must match. `flux-schema` finds the baked-in catalog by itself: `FLUX_SCHEMA_CONFIG` names a config that points at it. The image has no entrypoint, so GitLab can run a job's script in it.
+The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), and images and downloads have the digest or checksum they must match beside them. `flux-schema` finds the baked-in catalog by itself: `FLUX_SCHEMA_CONFIG` names a config that points at it. The image has no entrypoint, so GitLab can run a job's script in it.
 
 ### tofu providers
 
@@ -59,7 +59,7 @@ docker run --rm --user 1000 --security-opt seccomp=unconfined \
   --volume /home/build/.local/share/containers \
   --volume "$PWD/buildah/30-native-overlay.conf:/etc/containers/storage.rootless.conf.d/30-native-overlay.conf:ro" \
   --volume "$PWD/buildah:/src:ro" --volume "$PWD/out:/out" \
-  "quay.io/buildah/stable:v$(sed -n 's/^ARG BUILDAH_VERSION=//p' buildah/Dockerfile)" \
+  "quay.io/buildah/stable@$(sed -n 's/^ARG BUILDAH_DIGEST=//p' buildah/Dockerfile)" \
   sh -c 'buildah build --tag ci-image /src && buildah push ci-image docker-archive:/out/ci-image.tar:ci-image:test'
 docker load --input out/ci-image.tar
 ```

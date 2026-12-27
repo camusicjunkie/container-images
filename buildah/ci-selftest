@@ -52,7 +52,7 @@ reports() {
     shift
     got=$("$@")
     printf 'want %s, got: %s\n' "$want" "$got"
-    grep -qE "(^|[^0-9.])${want//./\\.}([^0-9.]|\$)" <<<"$got"
+    grep -qE "(^|[^0-9.])${want//./\\.}([^0-9.-]|\$)" <<<"$got"
 }
 
 # offline <command> [argument...]: runs it in an empty network namespace, so a
@@ -154,19 +154,23 @@ tofu_works_offline() {
     offline tofu validate
 }
 
-# Runs with whatever network the container has, so in a job it also proves that
-# tofu doesn't fall back to a registry.
+# tofu's error must say that its only source has no such version. With a registry
+# as a fallback, it would find one, or fail to connect.
 tofu_refuses_other_versions() {
-    local kubernetes helm
+    local kubernetes helm config output
     kubernetes=$(pinned TOFU_KUBERNETES_VERSION)
     helm=$(pinned TOFU_HELM_VERSION)
     tofu_config "$work/tofu-kubernetes" "!= $kubernetes" "$helm"
     tofu_config "$work/tofu-helm" "$kubernetes" "!= $helm"
     for config in "$work/tofu-kubernetes" "$work/tofu-helm"; do
-        if tofu -chdir="$config" init; then
+        if output=$(tofu -chdir="$config" init -no-color 2>&1); then
             echo "tofu init found a version that isn't pinned"
             return 1
         fi
+        echo "$output"
+        # tofu wraps its messages, so join the lines first
+        output=$(tr -s '\n ' ' ' <<<"$output")
+        [[ $output == *'no available releases match'* ]]
     done
 }
 

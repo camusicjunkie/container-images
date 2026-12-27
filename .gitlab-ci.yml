@@ -18,7 +18,7 @@ variables:
   STORAGE_DRIVER: overlay
   CANDIDATE: $HARBOR_HOST/candidate/buildah
   RELEASE: $HARBOR_HOST/$HARBOR_PROJECT/buildah
-  # One tag per pipeline, so a release tag never moves
+  # One tag per pipeline
   TAG: $CI_COMMIT_SHORT_SHA-$CI_PIPELINE_ID
 
 build:
@@ -47,7 +47,8 @@ selftest:
       dotenv: selftest.env
 
 # Runs in the same image as build: the push compresses the layers again, and only
-# the same buildah version is sure to give the same digest.
+# the same buildah version is sure to give the same digest. If it differs, the job
+# fails after the push; no job uses the image until BUILDAH_IMAGE is set to it.
 publish:
   stage: publish
   needs: [selftest]
