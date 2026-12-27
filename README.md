@@ -57,7 +57,7 @@ docker run --rm --user 1000 --security-opt seccomp=unconfined \
   --volume /home/build/.local/share/containers \
   --volume "$PWD/buildah/30-native-overlay.conf:/etc/containers/storage.rootless.conf.d/30-native-overlay.conf:ro" \
   --volume "$PWD/buildah:/src:ro" --volume "$PWD/out:/out" \
-  quay.io/buildah/stable:v1.46.1 \
+  "quay.io/buildah/stable:v$(sed -n 's/^ARG BUILDAH_VERSION=//p' buildah/Dockerfile)" \
   sh -c 'buildah build --tag ci-image /src && buildah push ci-image docker-archive:/out/ci-image.tar:ci-image:test'
 docker load --input out/ci-image.tar
 ```
@@ -73,3 +73,18 @@ docker run --rm --network none --user 1000 --security-opt seccomp=unconfined \
 [`ci-selftest`](buildah/ci-selftest) is part of the image. It runs every check, reports each result and exits non-zero if any failed. It takes the versions to expect from the image's own recipe, and it checks for the `overlay` storage driver unless `STORAGE_DRIVER` says otherwise: on a kernel older than 5.13, pass the settings above with `--env` and `--device`.
 
 Lint what you change: `hadolint buildah/Dockerfile`, and `shellcheck` for shell scripts.
+
+## Rebuild the image
+
+**A normal rebuild** starts by moving every pin to its latest stable release:
+
+```sh
+python3 buildah/update-pins.py
+git diff
+```
+
+Run it on a machine with Internet access, Python 3 and Docker or Podman; no pipeline runs it. It prints each change as old → new and rewrites only the `ARG`s in the Dockerfile. If any lookup fails, it changes nothing. Review the change, commit it and push: the pipeline builds the image and tests that the new versions work together. `tofu` and its providers change real clusters, and the self-test can't show how a new version behaves there, so read their release notes.
+
+**To hold one tool back**, set its pin back before you commit. A version and its `_DIGEST` or `_SHA256` go together. `git restore --patch buildah/Dockerfile` offers each group of changes in turn. `FLUX_OPERATOR_VERSION`, `FLUX_OPERATOR_CLI_DIGEST`, `FLUX_VERSION` and `KUBECTL_VERSION` describe one image, so hold all four back together.
+
+**A rebuild that keeps the versions**, such as for a Dockerfile fix, skips the script. Fedora is the one source that drops old packages: if the build can't find the pinned `curl` or PyYAML any more, move only that pin.
