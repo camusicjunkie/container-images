@@ -1,0 +1,25 @@
+# Template for the build runner: a GitLab Runner with the Docker executor that
+# builds images rootless. Replace each <placeholder> on the server, and never
+# commit the result: this repository is public. README.md, beside this file, has
+# the host checks to do first.
+
+concurrent = 1   # each concurrent job keeps its own cache volume; see "Disk" in README.md
+
+[[runners]]
+  name = "<runner name>"
+  url = "https://<GitLab hostname>"
+  token = "<runner authentication token>"
+  executor = "docker"
+  # The runner's tags aren't set here. GitLab stores them: when you create the
+  # runner there, give it the tag <build runner tag>, the value of the CI/CD
+  # variable BUILD_RUNNER_TAG.
+
+  [runners.docker]
+    image = "<CI image, the value of BUILDAH_IMAGE>"
+    privileged = false
+    security_opt = ["seccomp=unconfined"]   # Docker's default profile blocks unshare(CLONE_NEWUSER)
+    user = "1000"
+    volumes = ["/home/build/.local/share/containers"]   # buildah's storage and layer cache
+    disable_cache = false                   # true would drop that volume after each job
+    # Only for kernels older than 5.13, together with the vfs settings in README.md:
+    # devices = ["/dev/fuse"]
