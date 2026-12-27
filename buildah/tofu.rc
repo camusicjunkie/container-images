@@ -1,0 +1,7 @@
+# Named by TF_CLI_CONFIG_FILE in the image. The baked-in folder is tofu's only
+# provider source: with no `direct` block, it never falls back to a registry.
+provider_installation {
+  filesystem_mirror {
+    path = "/usr/local/share/tofu/providers"
+  }
+}
