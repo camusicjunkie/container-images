@@ -5,6 +5,8 @@ This repository builds two container images:
 - [`buildah/`](buildah/): the one CI image for every GitLab CI job in Gitops, k8scontainer and this repository. The group variable `$BUILDAH_IMAGE` names it.
 - [`packer-builder/`](packer-builder/): a separate image with Packer, govc and Ansible. `packer-builder/certs/` is empty in Git: add your site's CA certificates there before building (see [its README](packer-builder/certs/README.md)).
 
+[`runner/`](runner/) has the configuration template and the [host checks](runner/README.md#host-checks) for the build runner, the server that builds images.
+
 The rest of this file is about the CI image.
 
 ## What the CI image contains
@@ -88,3 +90,39 @@ Run it on a machine with Internet access, Python 3 and Docker or Podman; no pipe
 **To hold one tool back**, set its pin back before you commit. A version and its `_DIGEST` or `_SHA256` go together. `git restore --patch buildah/Dockerfile` offers each group of changes in turn. `FLUX_OPERATOR_VERSION`, `FLUX_OPERATOR_CLI_DIGEST`, `FLUX_VERSION` and `KUBECTL_VERSION` describe one image, so hold all four back together.
 
 **A rebuild that keeps the versions**, such as for a Dockerfile fix, skips the script. Fedora is the one source that drops old packages: if the build can't find the pinned `curl` or PyYAML any more, move only that pin.
+
+## The pipeline
+
+[`.gitlab-ci.yml`](.gitlab-ci.yml) has three jobs, all on the [build runner](runner/README.md):
+
+1. `build` runs in the released `$BUILDAH_IMAGE`, builds the image and pushes it to the Harbor project `candidate`.
+2. `selftest` runs `ci-selftest` in that candidate.
+3. `publish`, on the default branch only, copies the tested candidate to the release project. It fails if the released digest differs from the tested one.
+
+Each job names the image by the digest the job before it reported, so overlapping pipelines can't mix up their candidates.
+
+A release changes nothing for other jobs yet. The last line of `publish` prints the new image as `<image>:<tag>@<digest>`: set the group variable `BUILDAH_IMAGE` to it, and every job in the three repositories uses it. To go back, set the earlier value.
+
+### CI/CD variables
+
+| Variable | What it holds |
+|---|---|
+| `BUILDAH_IMAGE` | the released CI image. A group variable, shared by the three repositories |
+| `BUILD_RUNNER_TAG` | the build runner's tag |
+| `HARBOR_HOST` | Harbor's hostname, without `https://` |
+| `HARBOR_PROJECT` | the Harbor project that holds released images |
+| `HARBOR_USER` | a Harbor robot account that can pull from and push to `candidate` and the release project. Turn off "Expand variable reference", because robot names contain a `$` |
+| `HARBOR_PASSWORD` | its secret, masked |
+| `DOCKER_AUTH_CONFIG` | a Docker `config.json` with a Harbor login, so the runner can pull the job images. Not needed if both projects are public in Harbor |
+
+Every branch builds and pushes a candidate, so don't mark these as protected unless all branches are.
+
+### The first image
+
+The pipeline runs in a released image, so the first one is built by hand. [Build it and run the self-test](#build-and-test-it-by-hand), then push it with your own values and set `BUILDAH_IMAGE` to the result:
+
+```sh
+docker login "$HARBOR_HOST"
+docker tag ci-image:test "$HARBOR_HOST/$HARBOR_PROJECT/buildah:first"
+docker push "$HARBOR_HOST/$HARBOR_PROJECT/buildah:first"
+```
