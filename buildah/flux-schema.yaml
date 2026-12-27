@@ -1,0 +1,8 @@
+# Named by FLUX_SCHEMA_CONFIG in the image, so flux-schema uses the baked-in
+# catalog instead of downloading each schema.
+apiVersion: schema.plugin.fluxcd.io/v1beta1
+kind: Config
+validate:
+  schemaLocation: [/catalog/latest]
+explain:
+  schemaLocation: [/catalog/latest]
