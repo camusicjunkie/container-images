@@ -16,10 +16,18 @@ Every tool is baked in, works as uid 1000 and needs no network, so a job runs on
 | `buildah`, `git`, `python3` and the usual shell tools | the base image, `quay.io/buildah/stable` |
 | `curl` and PyYAML | Fedora packages |
 | `kubectl`, `flux`, `flux-operator`, and `flux-schema` with its schema catalog | the official `flux-operator-cli` image |
+| `tofu` | the official OpenTofu image |
+| the tofu providers `hashicorp/kubernetes` and `hashicorp/helm`, for `linux_amd64` | the OpenTofu registry, by `tofu providers mirror` |
 | `shellcheck` | the official `koalaman/shellcheck-alpine` image |
 | `hadolint` | its GitHub release, checked against a pinned SHA-256 |
 
 The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), each beside the digest or checksum it must match. `flux-schema` finds the baked-in catalog by itself: `FLUX_SCHEMA_CONFIG` names a config that points at it. The image has no entrypoint, so GitLab can run a job's script in it.
+
+### tofu providers
+
+The image decides the provider versions. `TF_CLI_CONFIG_FILE` names a config that makes the image's own folder tofu's only provider source, so `tofu init` never contacts a registry. The image carries one version of each provider, and every job in Gitops gets that one. A configuration whose constraint excludes it fails at `tofu init`.
+
+To update a provider, change `TOFU_KUBERNETES_VERSION` or `TOFU_HELM_VERSION` in the Dockerfile and rebuild. Gitops changes nothing unless its constraint excludes the new version, or it commits a `.terraform.lock.hcl`, whose versions must then match.
 
 ## Rootless builds
 

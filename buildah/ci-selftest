@@ -114,6 +114,62 @@ MANIFEST
     fi
 }
 
+# tofu_config <directory> <kubernetes constraint> <helm constraint>
+tofu_config() {
+    mkdir "$1"
+    cat >"$1/main.tf" <<CONFIG
+terraform {
+  required_providers {
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "$2"
+    }
+    helm = {
+      source  = "hashicorp/helm"
+      version = "$3"
+    }
+  }
+}
+
+resource "kubernetes_namespace_v1" "test" {
+  metadata {
+    name = "test"
+  }
+}
+
+resource "helm_release" "test" {
+  name  = "test"
+  chart = "./chart"
+}
+CONFIG
+}
+
+tofu_works_offline() {
+    local kubernetes helm
+    kubernetes=$(pinned TOFU_KUBERNETES_VERSION)
+    helm=$(pinned TOFU_HELM_VERSION)
+    tofu_config "$work/tofu" "$kubernetes" "$helm"
+    cd "$work/tofu"
+    offline tofu init
+    offline tofu validate
+}
+
+# Runs with whatever network the container has, so in a job it also proves that
+# tofu doesn't fall back to a registry.
+tofu_refuses_other_versions() {
+    local kubernetes helm
+    kubernetes=$(pinned TOFU_KUBERNETES_VERSION)
+    helm=$(pinned TOFU_HELM_VERSION)
+    tofu_config "$work/tofu-kubernetes" "!= $kubernetes" "$helm"
+    tofu_config "$work/tofu-helm" "$kubernetes" "!= $helm"
+    for config in "$work/tofu-kubernetes" "$work/tofu-helm"; do
+        if tofu -chdir="$config" init; then
+            echo "tofu init found a version that isn't pinned"
+            return 1
+        fi
+    done
+}
+
 driver=${STORAGE_DRIVER:-overlay}
 
 check 'runs as uid 1000' runs_as_uid_1000
@@ -129,6 +185,9 @@ check 'flux is the pinned version' reports FLUX_VERSION flux version --client
 check 'flux-operator is the pinned version' reports FLUX_OPERATOR_VERSION flux-operator version --client
 check 'flux-schema starts' flux-schema version
 check 'flux-schema validates offline with the baked-in catalog' flux_schema_validates_offline
+check 'tofu is the pinned version' reports TOFU_VERSION tofu version
+check 'tofu init and validate work offline with the pinned providers' tofu_works_offline
+check 'tofu init fails for any other provider version' tofu_refuses_other_versions
 check "buildah uses $driver storage" uses_storage_driver "$driver"
 check 'buildah builds an image rootless, with a RUN step' builds_rootless
 
