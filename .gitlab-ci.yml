@@ -1,0 +1,67 @@
+# Builds the CI image, runs its self-test inside it, and releases exactly the
+# image that passed. README.md describes the pipeline and lists the CI/CD
+# variables it needs. No site value belongs in this file: the repository is public.
+#
+# Each job passes the image on by digest, never by tag, so overlapping or retried
+# pipelines can't swap it.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+stages: [build, selftest, publish]
+
+default:
+  tags: [$BUILD_RUNNER_TAG]
+
+variables:
+  STORAGE_DRIVER: overlay
+  CANDIDATE: $HARBOR_HOST/candidate/buildah
+  RELEASE: $HARBOR_HOST/$HARBOR_PROJECT/buildah
+  # One tag per pipeline, so a release tag never moves
+  TAG: $CI_COMMIT_SHORT_SHA-$CI_PIPELINE_ID
+
+build:
+  stage: build
+  image: $BUILDAH_IMAGE
+  script:
+    - printf '%s' "$HARBOR_PASSWORD" | buildah login --username "$HARBOR_USER" --password-stdin "$HARBOR_HOST"
+    - buildah build --layers --tag "$CANDIDATE:$TAG" buildah
+    - buildah push --digestfile digest "$CANDIDATE:$TAG"
+    - echo "CANDIDATE_DIGEST=$(cat digest)" | tee build.env
+  artifacts:
+    reports:
+      dotenv: build.env
+
+# The candidate is this job's own image, so the test runs under the real
+# runner's settings.
+selftest:
+  stage: selftest
+  needs: [build]
+  image: $CANDIDATE@$CANDIDATE_DIGEST
+  script:
+    - ci-selftest
+    - echo "TESTED_DIGEST=$CANDIDATE_DIGEST" | tee selftest.env
+  artifacts:
+    reports:
+      dotenv: selftest.env
+
+# Runs in the same image as build: the push compresses the layers again, and only
+# the same buildah version is sure to give the same digest.
+publish:
+  stage: publish
+  needs: [selftest]
+  image: $BUILDAH_IMAGE
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - printf '%s' "$HARBOR_PASSWORD" | buildah login --username "$HARBOR_USER" --password-stdin "$HARBOR_HOST"
+    - buildah pull "$CANDIDATE@$TESTED_DIGEST"
+    - buildah push --digestfile digest "$CANDIDATE@$TESTED_DIGEST" "docker://$RELEASE:$TAG"
+    - |
+      released=$(cat digest)
+      if [ "$released" != "$TESTED_DIGEST" ]; then
+        echo "Don't use $RELEASE:$TAG: its digest is $released, but the tested digest is $TESTED_DIGEST"
+        exit 1
+      fi
+    - echo "Released $RELEASE:$TAG@$released"
