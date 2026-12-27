@@ -1,24 +1,65 @@
-# Docker Images
+# Container images
 
-This repo stores a small set of local Docker image definitions used for day-to-day work.
+This repository builds two container images:
 
-It is not a general application repo or a published product. The goal is simply to keep a couple of image builds in one place so they can be rebuilt, tagged, and pushed when needed.
+- [`buildah/`](buildah/): the one CI image for every GitLab CI job in Gitops, k8scontainer and this repository. The group variable `$BUILDAH_IMAGE` names it.
+- [`packer-builder/`](packer-builder/): a separate image with Packer, govc and Ansible. `packer-builder/certs/` is empty in Git: add your site's CA certificates there before building (see [its README](packer-builder/certs/README.md)).
 
-## What Is Here
+The rest of this file is about the CI image.
 
-- `buildah/` contains files related to the local `buildah` image.
-- `packer-builder/` contains files for the local `packer-builder` image.
+## What the CI image contains
 
-## Typical Use
+Every tool is baked in, works as uid 1000 and needs no network, so a job runs on either runner and installs nothing.
 
-Use this repo when you need to:
+| Tool | Source |
+|---|---|
+| `buildah`, `git`, `python3` and the usual shell tools | the base image, `quay.io/buildah/stable` |
+| `shellcheck` | the official `koalaman/shellcheck-alpine` image |
+| `hadolint` | its GitHub release, checked against a pinned SHA-256 |
 
-- update a Dockerfile or supporting files
-- rebuild one of the local images
-- tag and push an image to a registry such as Harbor
+The versions are the `ARG`s at the top of [`buildah/Dockerfile`](buildah/Dockerfile), each beside the digest or checksum it must match. The image has no entrypoint, so GitLab can run a job's script in it.
 
-## Notes
+## Rootless builds
 
-- These images are mainly for local or internal use.
-- Keep changes simple and focused on the image build inputs.
-- `packer-builder/certs/` is empty in Git. Add your site's CA certificates there before building; see its README.
+The image builds other images as uid 1000 without privileged mode. The container it runs in needs two things:
+
+- **`seccomp=unconfined`.** Docker's default profile blocks the user namespaces that rootless buildah needs.
+- **A volume at `/home/build/.local/share/containers`**, buildah's storage. The kernel's overlay can't sit on the container's own overlay root.
+
+Jobs set `STORAGE_DRIVER: overlay`, which is the kernel's own overlay. It works in a user namespace from Linux 5.13.
+
+On an older kernel, a job needs all of these instead:
+
+```yaml
+STORAGE_DRIVER: vfs
+STORAGE_OPTS: overlay.mount_program=/usr/bin/fuse-overlayfs
+```
+
+and the device `/dev/fuse` in its container (`devices = ["/dev/fuse"]` in the runner's configuration, `--device /dev/fuse` by hand). `vfs` alone isn't enough: buildah 1.46.1 puts an overlay over the build context whatever the storage driver is, so it needs `fuse-overlayfs` where the kernel can't do it. `vfs` also uses more than twice the disk.
+
+## Build and test it by hand
+
+You need Docker and Internet access. The build itself runs rootless in the plain base image, with this image's storage setting mounted into it:
+
+```sh
+mkdir -p out && chmod 777 out
+docker run --rm --user 1000 --security-opt seccomp=unconfined \
+  --volume /home/build/.local/share/containers \
+  --volume "$PWD/buildah/30-native-overlay.conf:/etc/containers/storage.rootless.conf.d/30-native-overlay.conf:ro" \
+  --volume "$PWD/buildah:/src:ro" --volume "$PWD/out:/out" \
+  quay.io/buildah/stable:v1.46.1 \
+  sh -c 'buildah build --tag ci-image /src && buildah push ci-image docker-archive:/out/ci-image.tar:ci-image:test'
+docker load --input out/ci-image.tar
+```
+
+Then run the self-test in it, the way a job runs:
+
+```sh
+docker run --rm --network none --user 1000 --security-opt seccomp=unconfined \
+  --volume /home/build/.local/share/containers \
+  ci-image:test ci-selftest
+```
+
+[`ci-selftest`](buildah/ci-selftest) is part of the image. It runs every check, reports each result and exits non-zero if any failed. It takes the versions to expect from the image's own recipe, and it checks for the `overlay` storage driver unless `STORAGE_DRIVER` says otherwise: on a kernel older than 5.13, pass the settings above with `--env` and `--device`.
+
+Lint what you change: `hadolint buildah/Dockerfile`, and `shellcheck` for shell scripts.

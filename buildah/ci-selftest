@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Says whether this image is good: runs inside it the way a CI job does, runs
+# every check, reports each result, and exits non-zero if any failed.
+#
+#     docker run --rm --network none --user 1000 \
+#       --security-opt seccomp=unconfined \
+#       --volume /home/build/.local/share/containers <image> ci-selftest
+#
+# STORAGE_DRIVER names the storage driver to expect, as it does for a job:
+# overlay (the default), or vfs on kernels older than 5.13.
+#
+# To add a check, write a function that fails when something is wrong, and add
+# a `check` line at the end. Each function runs with `set -e` in a subshell; its
+# output is shown only when it fails.
+set -uo pipefail
+
+# The versions this image was built from, written by its Dockerfile.
+VERSIONS=/usr/local/share/ci-image/versions
+
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+failed=0
+
+# check <description> <command> [argument...]
+check() {
+    local description=$1 output status
+    shift
+    output=$(set -e; "$@" 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        printf 'PASS  %s\n' "$description"
+    else
+        printf 'FAIL  %s\n' "$description"
+        printf '%s\n' "$output" | sed 's/^/      /'
+        failed=$((failed + 1))
+    fi
+}
+
+# pinned <name>: the version the image recipe pins for <name>
+pinned() {
+    local version
+    version=$(sed -n "s/^$1=//p" "$VERSIONS")
+    [ -n "$version" ] || { echo "no $1 in $VERSIONS" >&2; return 1; }
+    printf '%s\n' "$version"
+}
+
+# reports <name> <command> [argument...]: the command's output holds the version
+# pinned for <name>, as a whole word with or without a leading v
+reports() {
+    local want got
+    want=$(pinned "$1")
+    shift
+    got=$("$@")
+    printf 'want %s, got: %s\n' "$want" "$got"
+    grep -qE "(^|[^0-9.])${want//./\\.}([^0-9.]|\$)" <<<"$got"
+}
+
+runs_as_uid_1000() {
+    id
+    [ "$(id -u)" = 1000 ]
+}
+
+uses_storage_driver() {
+    local driver options
+    driver=$(buildah info --format '{{.store.GraphDriverName}}')
+    options=$(buildah info --format '{{.store.GraphOptions}}')
+    echo "buildah uses $driver, options $options"
+    [ "$driver" = "$1" ]
+    # overlay must be the kernel's own, not fuse-overlayfs, which needs /dev/fuse
+    [ "$driver" != overlay ] || [[ $options != *fuse-overlayfs* ]]
+}
+
+# A build from scratch with a RUN step. shellcheck is static, so the build needs
+# nothing from the image and pulls nothing.
+builds_rootless() {
+    local context=$work/build image=localhost/ci-selftest:$$
+    mkdir "$context"
+    cp "$(command -v shellcheck)" "$context/shellcheck"
+    cat >"$context/Dockerfile" <<'DOCKERFILE'
+FROM scratch
+COPY shellcheck /shellcheck
+RUN ["/shellcheck", "--version"]
+DOCKERFILE
+    buildah build --no-cache --tag "$image" "$context"
+    buildah rmi "$image"
+}
+
+driver=${STORAGE_DRIVER:-overlay}
+
+check 'runs as uid 1000' runs_as_uid_1000
+check 'git starts' git --version
+check 'python3 starts' python3 --version
+check 'buildah is the pinned version' reports BUILDAH_VERSION buildah --version
+check 'shellcheck is the pinned version' reports SHELLCHECK_VERSION shellcheck --version
+check 'hadolint is the pinned version' reports HADOLINT_VERSION hadolint --version
+check "buildah uses $driver storage" uses_storage_driver "$driver"
+check 'buildah builds an image rootless, with a RUN step' builds_rootless
+
+if [ "$failed" -ne 0 ]; then
+    printf '\n%s failed\n' "$failed"
+    exit 1
+fi
+printf '\nAll checks passed\n'
