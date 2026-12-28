@@ -3,8 +3,10 @@
 
 # Every version is stated once, here. Images and downloads also have the digest or
 # checksum they must match; dnf and tofu check the signatures of what they fetch.
+# The -immutable tag keeps its image. quay.io/buildah/stable rebuilds its plain
+# version tags almost nightly, and quay then deletes the image a digest named.
 ARG BUILDAH_VERSION=1.46.1
-ARG BUILDAH_DIGEST=sha256:50124839f55e07941d6561c5461889ab6d6509abb941fdee3224d53d56c0c92d
+ARG BUILDAH_DIGEST=sha256:12132e724a8a5c7e6970c3fced03f3db6c8077d9afa08803df274df4cf3de846
 # Fedora packages, from the base's Fedora release.
 ARG CURL_VERSION=8.21.0
 ARG PYYAML_VERSION=6.0.3
@@ -31,7 +33,7 @@ FROM ghcr.io/controlplaneio-fluxcd/flux-operator-cli:v${FLUX_OPERATOR_VERSION}@$
 
 FROM ghcr.io/opentofu/opentofu:${TOFU_VERSION}-minimal@${TOFU_DIGEST} AS tofu
 
-FROM quay.io/buildah/stable:v${BUILDAH_VERSION}@${BUILDAH_DIGEST} AS base
+FROM quay.io/buildah/stable:v${BUILDAH_VERSION}-immutable@${BUILDAH_DIGEST} AS base
 
 FROM base AS tofu-providers
 ARG TOFU_KUBERNETES_VERSION

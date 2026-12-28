@@ -29,7 +29,7 @@ DOCKERFILE = Path(__file__).resolve().parent / "Dockerfile"
 # Pins that are a tag and digest of one image:
 # version ARG, digest ARG, registry, repository, tag with {} for the version
 IMAGES = (
-    ("BUILDAH_VERSION", "BUILDAH_DIGEST", "quay.io", "buildah/stable", "v{}"),
+    ("BUILDAH_VERSION", "BUILDAH_DIGEST", "quay.io", "buildah/stable", "v{}-immutable"),
     ("FLUX_OPERATOR_VERSION", "FLUX_OPERATOR_CLI_DIGEST", "ghcr.io", "controlplaneio-fluxcd/flux-operator-cli", "v{}"),
     ("TOFU_VERSION", "TOFU_DIGEST", "ghcr.io", "opentofu/opentofu", "{}-minimal"),
     ("SHELLCHECK_VERSION", "SHELLCHECK_DIGEST", "registry-1.docker.io", "koalaman/shellcheck-alpine", "v{}"),
@@ -196,7 +196,7 @@ def hadolint_pins():
 
 def look_up(engine):
     pins = image_pins()
-    base = f"quay.io/buildah/stable:v{pins['BUILDAH_VERSION']}@{pins['BUILDAH_DIGEST']}"
+    base = f"quay.io/buildah/stable:v{pins['BUILDAH_VERSION']}-immutable@{pins['BUILDAH_DIGEST']}"
     return (pins | shipped_pins(pins["FLUX_OPERATOR_VERSION"]) | fedora_pins(engine, base)
             | provider_pins() | hadolint_pins())
 
