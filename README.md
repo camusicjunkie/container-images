@@ -105,14 +105,21 @@ A release changes nothing for other jobs yet. The last line of `publish` prints 
 
 ### CI/CD variables
 
+GitLab's Harbor integration sets the `HARBOR_*` variables. If this project inherits the integration from its group, open **Settings > Integrations > Harbor** here and choose custom settings, so that the release project and its robot account apply to this project only:
+
+| Variable | Field in the integration | What it holds |
+|---|---|---|
+| `HARBOR_HOST` | Harbor URL | Harbor's hostname, which GitLab takes from the URL |
+| `HARBOR_PROJECT` | Harbor project name | the Harbor project that holds released images |
+| `HARBOR_USERNAME` | Harbor username | a Harbor robot account that can pull from and push to `candidate` and the release project. It must be a system robot account, because a project's own one can't reach a second project |
+| `HARBOR_PASSWORD` | Harbor password | the robot account's secret |
+
+Set the others under **Settings > CI/CD > Variables**:
+
 | Variable | What it holds |
 |---|---|
 | `BUILDAH_IMAGE` | the released CI image. A group variable, shared by the three repositories |
 | `BUILD_RUNNER_TAG` | the build runner's tag |
-| `HARBOR_HOST` | Harbor's hostname, without `https://` |
-| `HARBOR_PROJECT` | the Harbor project that holds released images |
-| `HARBOR_USER` | a Harbor robot account that can pull from and push to `candidate` and the release project. Turn off "Expand variable reference", because robot names contain a `$` |
-| `HARBOR_PASSWORD` | its secret, masked |
 | `DOCKER_AUTH_CONFIG` | a Docker `config.json` with a Harbor login, so the runner can pull the job images. Not needed if both projects are public in Harbor |
 
 Every branch builds and pushes a candidate, so don't mark these as protected unless all branches are.
