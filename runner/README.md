@@ -13,6 +13,7 @@ Keep the filled-in file on the server. This repository is public.
 ```sh
 cat /etc/photon-release; uname -r
 sysctl user.max_user_namespaces
+sysctl kernel.unprivileged_userns_clone 2>/dev/null || echo "no such setting"
 getenforce 2>/dev/null || echo "no SELinux tools"
 docker info --format '{{.SecurityOptions}} {{.Driver}} {{.DockerRootDir}}'
 df -hT "$(docker info --format '{{.DockerRootDir}}')"
@@ -22,6 +23,7 @@ df -hT "$(docker info --format '{{.DockerRootDir}}')"
 |---|---|---|
 | Photon version and kernel | Photon 5, kernel 5.13 or later | Photon 4 has kernel 5.10, which can't mount the kernel's overlay in a user namespace. Use the [vfs settings](#kernels-older-than-513), or upgrade. |
 | `user.max_user_namespaces` | above 0; thousands is normal | Rootless builds can't start. Set `user.max_user_namespaces = 15000` in a file in `/etc/sysctl.d/` and run `sysctl --system`. |
+| `kernel.unprivileged_userns_clone` | `1`, or no such setting | With `0`, only root can create user namespaces, so rootless builds stop with `unshare(CLONE_NEWUSER): Operation not permitted`. Set `kernel.unprivileged_userns_clone = 1` in a file in `/etc/sysctl.d/` and run `sysctl --system`. This lets every local user create user namespaces, so check it against your site's hardening rules first. |
 | SELinux | `Disabled`, `Permissive` or no SELinux tools | With `Enforcing`, run the self-test below. If it fails on a mount, add `"label=disable"` to `security_opt`. |
 | Docker's security options (first field) | `seccomp`, without `apparmor` | Docker's AppArmor profile blocks mounts. If `apparmor` is listed, add `"apparmor=unconfined"` to `security_opt`. |
 | Docker's storage driver (second field) | `overlay2` or `overlayfs` | With `vfs` or `devicemapper`, move Docker to `overlay2` first. |
